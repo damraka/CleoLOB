@@ -33,6 +33,7 @@ WS_URL = "wss://ws.bitstamp.net"
 REST_URL = "https://www.bitstamp.net/api/v2/order_book/{pair}/?group=2"
 CHANNELS = ("live_orders_{pair}", "live_trades_{pair}", "order_book_{pair}")
 MAX_REST_BYTES = 64 * 1024 * 1024
+MAX_STALL_S = 90.0              # the receive loop ticks every <= 1 s (census <= 30 s); a longer wall jump is a suspend
 SCHEMA = "cleolob-v1-bitstamp-capture-1"
 USER_AGENT = "CleoLOB-v1-research-capture (+https://github.com/damraka/CleoLOB)"
 TERMS = {"source": "https://www.bitstamp.net/api/", "checked": "2026-10-25",
@@ -86,12 +87,19 @@ async def capture_segment(pair: str, seconds: float, snapshot_every: float, out:
                 deadline = time.monotonic() + seconds
                 next_snapshot = None
                 loop = asyncio.get_running_loop()
+                last_tick = time.time()
                 while time.monotonic() < deadline:
+                    now = time.time()
+                    if now - last_tick > MAX_STALL_S:
+                        status = {"status": "GAP", "reason": f"wall clock jumped {now - last_tick:.0f} s (suspend)"}
+                        break
+                    last_tick = now
                     if (len(confirmed) == len(CHANNELS) and next_snapshot is not None
                             and time.monotonic() >= next_snapshot):
                         body = await loop.run_in_executor(None, _rest_snapshot, pair)
                         _record(stream, "rest_snapshot", body=body)
                         next_snapshot += snapshot_every
+                        last_tick = time.time()
                     try:
                         message = await asyncio.wait_for(ws.recv(), timeout=1.0)
                     except asyncio.TimeoutError:
@@ -172,6 +180,8 @@ def main(argv: list[str] | None = None) -> int:
     a = p.parse_args(argv)
     if not 10 <= a.segment_seconds <= 7200 or not 30 <= a.snapshot_every <= 3600 or a.total_seconds < 10:
         p.error("segment in [10, 7200] s, census interval in [30, 3600] s, total >= 10 s")
+    from ...runtime import keep_awake
+    keep_awake()                                  # an idle-sleeping machine would turn the capture into one long GAP
     manifests = asyncio.run(supervise(a.pair, a.out / a.pair, segment_seconds=a.segment_seconds,
                                       snapshot_every=a.snapshot_every, total_seconds=a.total_seconds,
                                       stop_file=a.stop_file))

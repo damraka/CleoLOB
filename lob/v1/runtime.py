@@ -1,4 +1,4 @@
-"""Runtime helpers: thread caps per worker, environment report for ``cleo doctor``."""
+"""Runtime helpers: thread caps per worker, idle-sleep inhibition, environment report for ``cleo doctor``."""
 from __future__ import annotations
 
 import importlib.util
@@ -17,6 +17,18 @@ def cap_threads(default: int = 2) -> int:
     except ImportError:
         pass
     return n
+
+
+def keep_awake() -> bool:
+    """Ask Windows not to idle-sleep while this process runs (long captures and studies); no-op elsewhere.
+
+    It does not change power settings and ends with the process; a closed lid or a manual sleep still sleeps.
+    """
+    if os.name != "nt":
+        return False
+    import ctypes
+    es_continuous, es_system_required = 0x80000000, 0x00000001
+    return bool(ctypes.windll.kernel32.SetThreadExecutionState(es_continuous | es_system_required))
 
 
 def optional(name: str) -> bool:

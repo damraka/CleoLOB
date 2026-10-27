@@ -70,6 +70,8 @@ def main(argv=None) -> int:
     p.add_argument("--needed", type=int)
     p.add_argument("--stream", action="append")
     a = p.parse_args(argv)
+    from lob.v1.runtime import keep_awake
+    keep_awake()
     if a.command == "declare":
         print(json.dumps({"declared": declare(a.root)}))
     else:

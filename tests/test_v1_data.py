@@ -8,7 +8,7 @@ import zipfile
 import numpy as np
 import pytest
 
-from lob.v1.data import acquire as A, firewall as F, ingest as I, schema as SC, sources as SRC, store as S
+from lob.v1.data import acquire as A, capture_days as CD, firewall as F, ingest as I, schema as SC, sources as SRC, store as S
 from lob.v1.data.connectors import base as CB, binance as BN, bitstamp as BS, bybit as BY
 from lob.v1.protocol import document as D
 from tests.v1_fixtures import minimal_protocol, ws  # noqa: F401
@@ -187,6 +187,37 @@ def test_bitstamp_capture_to_mbo_events(tmp_path):
     trade = ev[ev["kind"] == SC.EventKind.TRADE][0]
     assert trade["side"] == 1 and trade["order_id"] == 12 and trade["aux"] == 77 and trade["size"] == 5_000_000
     assert ev[1]["price"] == 8057423 and ev[1]["order_id"] == 11 and ev[4]["ts_receive"] == 3
+
+
+def test_capture_days_coverage_and_pool_assignment(ws, tmp_path):
+    from datetime import datetime, timezone
+    D.freeze(ws, minimal_protocol(), reason="freeze")
+    base = tmp_path / "cap"
+    h = 3600 * 10 ** 9
+
+    def seg(pair, start_ns, hours, status="COMPLETE"):
+        d = base / pair / f"s{start_ns}"
+        d.mkdir(parents=True)
+        (d / "capture-manifest.json").write_text(json.dumps(
+            {"status": status, "started_utc_ns": start_ns, "ended_utc_ns": start_ns + hours * h}))
+    day0 = int(datetime(2026, 11, 1, tzinfo=timezone.utc).timestamp()) * 10 ** 9
+    for k in range(4):                                            # four days; day 2 has a 2 h GAP for ethusd
+        for pair in ("btcusd", "ethusd"):
+            if pair == "ethusd" and k == 1:
+                seg(pair, day0 + k * 24 * h, 22)
+                seg(pair, day0 + k * 24 * h + 22 * h, 2, status="GAP")
+            else:
+                seg(pair, day0 + k * 24 * h, 24)
+    assert CD.coverage(base, "ethusd", "2026-11-02")["coverage"] == pytest.approx(22 / 24)
+    rule = {"streams": ["bitstamp-exchange:btcusd", "bitstamp-exchange:ethusd"], "first_day": "2026-11-01",
+            "explore_days": 2, "confirm_days_max": 1, "min_coverage": 0.95}
+    now = datetime(2026, 11, 4, 12, tzinfo=timezone.utc)          # day 4 has not ended
+    rows = CD.assign(base, rule, now=now)
+    assert [(r["day"], r["pool"]) for r in rows] == [("2026-11-01", "mbo_explore"), ("2026-11-02", None),
+                                                     ("2026-11-03", "mbo_explore")]
+    got = CD.declare(ws, base, rule, now=now)
+    assert len(got) == 4 and ws.state().role_of("bitstamp-exchange-ethusd-2026-11-03") == "explore"
+    assert CD.declare(ws, base, rule, now=now) == []                                  # declared once, never again
 
 
 # ------------------------------------------------------------------------------------------------ M15 / M17
