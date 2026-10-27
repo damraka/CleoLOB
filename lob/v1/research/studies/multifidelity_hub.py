@@ -162,8 +162,9 @@ def _effect(costs: dict[str, list], c: dict) -> float | None:
 
 
 def run(ctx: CM.Context, out: Path, *, evaluate: list[str], train: list[str] | None, seed: int,
-        workers: int = 2, gate_by_stream: dict | None = None) -> dict:
-    """``train=None``: pilot split (first half of the dates trains). ``gate_by_stream``: realism-hub decisions."""
+        workers: int = 2, gate_by_stream: dict | None = None, gate_by_unit: dict | None = None) -> dict:
+    """``train=None``: pilot split (first half of the dates trains). ``gate_by_stream`` / ``gate_by_unit``:
+    realism-hub decisions per stream or per evaluation unit (the unit's own realism fold; it wins when given)."""
     from ....v09.studies import bounds as BD
     from ...execution.meta import MetaPolicy
     from ...twins import agreement as AG
@@ -237,6 +238,10 @@ def run(ctx: CM.Context, out: Path, *, evaluate: list[str], train: list[str] | N
             meta = None
         for d in te:
             day = f2[d]
+            if gate_by_unit is not None:
+                gate = gate_by_unit.get(d) or {}
+                accepted = [g for g, dec in gate.get("execution", {}).items() if dec and g in g_v1]
+                dist_acc = [g for g, dec in gate.get("distribution", {}).items() if dec and g in g_v1]
             truth = f2_directions(day)
             cc = central_costs(day)
             u: dict = {}
@@ -308,7 +313,7 @@ def run(ctx: CM.Context, out: Path, *, evaluate: list[str], train: list[str] | N
                 u["H20"] = None
             u["H44"] = (f3.get(d) or {}).get("h44")
             h28 = (gate or {}).get("h28_accepted")
-            if h28:
+            if h28 and h28 in per_gen_dirs:
                 ag, _ = AG.agreement(per_gen_dirs[h28], truth)
                 u["H47"] = (ag - 0.5) if ag is not None else None
             else:
@@ -340,6 +345,7 @@ def run(ctx: CM.Context, out: Path, *, evaluate: list[str], train: list[str] | N
     unit_values = {h: {d: units[d].get(h) for d in units} for h in hyp}
     res = {"plan": plan, "units": unit_values, "clusters": {h: CM.cluster_values(v) for h, v in unit_values.items()},
            "synthetic": {f"{k[0]}|{k[1]}": {"qty_lots": v["qty_lots"]} for k, v in syn.items()},
+           "f2_central": {d: central_costs(f2[d]) for tr, te in plan.values() for d in tr + te},
            "compute_hours": (time.time() - t0) / 3600,
            "label": "F2 BOUNDED replay, F3 HYBRID and F4/F5 SYNTHETIC outcomes; never historical fills"}
     info = CM.finalize(ctx, out, analysis=ANALYSIS, config={"plan": plan, "seed": seed, "seeds": SEEDS}, result=res)

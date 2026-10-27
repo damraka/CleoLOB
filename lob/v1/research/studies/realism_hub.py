@@ -180,6 +180,7 @@ def fold(held: str, held_path: str, train_paths: list[str], seed: int) -> dict:
     pre = min(mets, key=lambda n: realism_distance(mets[n], tr_band))
     out["H28"] = float(all(dec[pre][c]["status"] == "ACCEPTABLE" for c in GT.EXECUTION))
     out.update({"preselected": pre, "decisions": {n: {c: d["status"] for c, d in v.items()} for n, v in dec.items()},
+                "marginal": {n: {c: d["status"] for c, d in v.items()} for n, v in marg.items()},
                 "metrics": mets, "seconds": time.time() - t0})
     return out
 

@@ -50,6 +50,7 @@ def call(fn: str, mapping: dict[str, str], /, **kwargs):
     """Worker entry: run ``module:function`` from lob.v09 under the adapter (importable by worker processes)."""
     from ...runtime import cap_threads
     cap_threads()
+    from ...execution import policies as _v1_policies  # noqa: F401 - registers the v1 policies for F2 replay
     mod, _, name = fn.partition(":")
     with using_v1_caches(mapping):
         return getattr(importlib.import_module(mod), name)(**kwargs)

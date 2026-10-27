@@ -12,10 +12,12 @@ import traceback
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from lob.v1.research.studies import common as CM, decisions as DS, replication as RP, tpp  # noqa: E402
+from lob.v1.research.studies import common as CM, decisions as DS, pilot as PL, replication as RP, tpp  # noqa: E402
+from lob.v1.research.studies import multifidelity_hub as MF  # noqa: E402
 
 DAYS = ("2023-08-19", "2023-08-21", "2023-08-27", "2023-08-29", "2023-09-02", "2023-09-12", "2023-10-08",
-        "2023-10-17")
+        "2023-10-17", "2023-11-12", "2023-11-18", "2023-12-07", "2024-02-02", "2024-02-10", "2024-02-21",
+        "2024-02-23", "2024-03-08")
 
 
 def datasets(days: int) -> list[str]:
@@ -31,7 +33,7 @@ def main(argv=None) -> int:
     p.add_argument("--tag", default="1")
     a = p.parse_args(argv)
     ds = datasets(a.days)
-    out = {}
+    out, carry = {}, {}
     for study in a.study:
         ctx = CM.Context(a.root, "explore")
         target = a.root / f"results/v1/dryrun/{study}-{a.tag}"
@@ -51,6 +53,18 @@ def main(argv=None) -> int:
                 r = DS.run(ctx, target, evaluate=ds, train=None, seed=1, workers=a.workers)
             elif study == "bounds":
                 r = RP.bounds(ctx, target, evaluate=ds, conclusions=["C1", "C2", "C3"], workers=a.workers)
+            elif study == "realism":
+                r = PL.realism(ctx, target, datasets=ds, seed=1, workers=a.workers)
+                carry["gate_by_unit"] = r["result"]["gate_by_unit"]
+            elif study == "multifidelity":
+                r = MF.run(ctx, target, evaluate=ds, train=None, seed=1, workers=a.workers,
+                           gate_by_unit=carry.get("gate_by_unit"))
+                carry["f2_central"] = r["result"]["f2_central"]
+            elif study == "learning":
+                r = PL.learning(ctx, target, datasets=ds, f2_central=carry.get("f2_central", {}), seed=1,
+                                workers=a.workers)
+            elif study == "reconstruction":
+                r = PL.reconstruction(ctx, target, datasets=ds, seed=1, workers=a.workers)
             else:
                 raise SystemExit(f"unknown study {study}")
             out[study] = {"status": r["status"], "run": r["run"], "clusters": r["result"].get("clusters")}
