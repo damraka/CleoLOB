@@ -73,7 +73,11 @@ def main(argv=None) -> int:
     if a.command == "declare":
         print(json.dumps({"declared": declare(a.root)}))
     else:
-        print(json.dumps(acquire(a.root, a.pool, a.needed, a.stream), indent=1))
+        try:
+            print(json.dumps(acquire(a.root, a.pool, a.needed, a.stream), indent=1))
+        except S.Unreachable as exc:
+            print(f"UNREACHABLE (retry later): {exc}", flush=True)
+            return 3
     return 0
 
 

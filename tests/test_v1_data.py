@@ -246,6 +246,25 @@ def test_acquire_failover_uses_registered_backups_in_order(ws):
     assert not st.accesses                                                              # acquisition is not access
 
 
+def test_acquire_outage_aborts_without_failover(ws):
+    import urllib.error
+    D.freeze(ws, minimal_protocol(), reason="freeze")
+    raw = S.RawStore(ws.root / "raw")
+    specs = []
+    for slot, (day, kind) in enumerate([("2025-09-02", "primary"), ("2025-09-04", "backup")]):
+        ds = A.dataset_id("bybit", "linear", "BTCUSDT", day)
+        ws.append("declare_fresh", dataset=ds, reason="slot", payload={"role": "explore", "pool": "p"})
+        specs.append(A.DatasetSpec(ds, "bybit", "linear", "BTCUSDT", day, "explore", "p", slot, kind))
+
+    def down(url):
+        raise urllib.error.URLError("network unreachable")
+    fetch = lambda url, **kw: raw.fetch(url, opener=down, retries=1, **kw)  # noqa: E731
+    with pytest.raises(S.Unreachable):
+        A.fill_slots(specs, 1, raw, ws=ws, fetch=fetch)
+    st = ws.state()
+    assert not st.acquired and [a["outcome"] for a in st.attempts] == ["ABORTED"]      # backup never tried
+
+
 # ------------------------------------------------------------------------------------------------ M19
 def test_firewall_rules():
     assert F.date_fresh("2025-08-31") == (False, "period-consumed (on or before 2025-08-31)")

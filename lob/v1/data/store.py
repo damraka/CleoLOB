@@ -26,6 +26,10 @@ class NotAvailable(RuntimeError):
     """The provider does not serve this object (HTTP 404/403/410) - a data status, not a crash."""
 
 
+class Unreachable(RuntimeError):
+    """Network or server failure (connection error, timeout, HTTP 5xx) - transient, never a data status."""
+
+
 class ContentChanged(RuntimeError):
     pass
 
@@ -144,7 +148,7 @@ class RawStore:
                 tmp.unlink(missing_ok=True)
                 last = exc
             time.sleep(min(2.0 ** attempt, 10.0))
-        raise NotAvailable(f"{url}: failed after {retries} attempts ({type(last).__name__}: {last})")
+        raise Unreachable(f"{url}: failed after {retries} attempts ({type(last).__name__}: {last})")
 
     def verify(self) -> dict:
         """Re-hash every stored object against its name (offline integrity check)."""
@@ -172,7 +176,9 @@ def published_sha256(url: str, opener=None, timeout: float = 30.0) -> str:
     except urllib.error.HTTPError as exc:
         if exc.code in (403, 404, 410):
             raise NotAvailable(f"HTTP {exc.code} for {url}") from None
-        raise
+        raise Unreachable(f"HTTP {exc.code} for {url}") from None
+    except (urllib.error.URLError, OSError, TimeoutError) as exc:
+        raise Unreachable(f"{url}: {type(exc).__name__}: {exc}") from None
     digest = text.split()[0] if text else ""
     if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest.lower()):
         raise ChecksumMismatch(f"malformed checksum file {url}")
@@ -191,5 +197,5 @@ def probe(url: str, timeout: float = 20.0) -> dict:
         return {"url": url, "status": None, "error": type(exc).__name__, "bytes": 0}
 
 
-__all__ = ["RawStore", "Stored", "NotAvailable", "ContentChanged", "ChecksumMismatch", "published_sha256", "probe",
-           "USER_AGENT"]
+__all__ = ["RawStore", "Stored", "NotAvailable", "Unreachable", "ContentChanged", "ChecksumMismatch", "published_sha256",
+           "probe", "USER_AGENT"]

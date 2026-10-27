@@ -3,7 +3,9 @@
 ``acquire`` fetches every source of one dataset into the content-addressed store and records an ``acquire`` ledger
 entry with the raw SHA-256 of each source. Acquisition is not access: nothing is parsed, so the dataset stays fresh.
 A required source the provider does not serve makes the dataset ``NOT_AVAILABLE``; ``fill_slots`` then moves to the
-next *registered* backup of the same pool and stream, in registered order, and never invents a substitute.
+next *registered* backup of the same pool and stream, in registered order, and never invents a substitute. A network
+or server failure (``Unreachable``) is not a data status: it is recorded as an ``ABORTED`` attempt and re-raised, so
+an outage can never move a slot to a backup.
 
 ``census`` is a HEAD-only availability survey (reachability and size; not quality) used for feasibility planning.
 """
@@ -62,6 +64,12 @@ def acquire(spec: DatasetSpec, raw: S.RawStore, *, ws=None, max_bytes: int = 4 <
                     "study": "acquire", "run": spec.id, "outcome": "NOT_AVAILABLE", "namespace": "dev",
                     "detail": str(exc)})
             return Acquisition(spec, "NOT_AVAILABLE", reason=str(exc))
+        except S.Unreachable as exc:
+            if ws is not None:
+                ws.append("attempt", reason=f"acquire {spec.id}: ABORTED", payload={
+                    "study": "acquire", "run": spec.id, "outcome": "ABORTED", "namespace": "dev",
+                    "detail": str(exc)})
+            raise
         files[src.name], digests[src.name] = got.path, got.sha256
     if ws is not None:
         ws.append("acquire", dataset=spec.id, reason=f"raw sources of {spec.id} (not parsed)",
