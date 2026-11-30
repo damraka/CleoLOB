@@ -94,6 +94,8 @@ def main(argv=None) -> int:
     p.add_argument("--workers", type=int, default=2)
     a = p.parse_args(argv)
     if a.command == "run":
+        from lob.v1.runtime import keep_awake
+        keep_awake()                              # a 14-hour queue must not stop on idle sleep
         res = run(a.root, a.tag, a.workers)
         return 0 if all(v["status"] != "FAILED" for v in res.values()) else 1
     recs = records(a.root, a.tag)
