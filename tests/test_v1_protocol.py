@@ -61,6 +61,21 @@ def test_protocol_amendment_is_numbered_archived_and_posthoc_after_guarded_acces
     assert a2["payload"]["posthoc"] is True
 
 
+def test_refused_amendment_writes_nothing(ws):
+    D.freeze(ws, minimal_protocol(), reason="freeze")
+    before = ws.protocol_path.read_bytes()
+    ws.append("declare_fresh", dataset="d", reason="slot", payload={"role": "confirm", "pool": "confirm"})
+    ws.append("promote", reason="p", payload={})
+    D.seal_design(ws, "c", _design(["d"]), reason="seal")
+    D.open_namespace(ws, "confirm", design="c", reason="open")
+    D.record_access(ws, "d", namespace="confirm", stage="parsed", use="confirm", design="c", reason="read")
+    with pytest.raises(L.LedgerError):
+        D.amend(ws, minimal_protocol(research_question="v2"), reason="x", affects=["q"], posthoc=False)
+    assert ws.protocol_path.read_bytes() == before
+    assert not (ws.config / "protocol-history").exists()
+    assert D.verify(ws)["valid"]
+
+
 def test_ledger_hash_chain_detects_edits(ws):
     D.freeze(ws, minimal_protocol(), reason="freeze")
     ws.append("declare_fresh", dataset="d1", reason="slot", payload={"role": "explore", "pool": "explore"})

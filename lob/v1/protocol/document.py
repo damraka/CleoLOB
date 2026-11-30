@@ -158,11 +158,13 @@ def amend(ws: Workspace, doc: dict, *, reason: str, affects: list[str], posthoc:
     posthoc = state.guarded_access_seen if posthoc is None else posthoc
     old = ws.load()
     number = len(state.amendments) + 1
-    write_json(ws.config / "protocol-history" / f"protocol-{number - 1}.json", old)
-    write_json(ws.protocol_path, doc)
-    return ws.append("amend", reason=reason, payload={
+    # ledger first: amend is a guarded event that needs a clean tree, and a refused amendment writes nothing
+    entry = ws.append("amend", reason=reason, payload={
         "number": number, "previous_sha256": canonical_sha256(old), "protocol_sha256": canonical_sha256(doc),
         "affects": sorted(affects), "posthoc": bool(posthoc), "configs": ws.referenced_hashes(doc)})
+    write_json(ws.config / "protocol-history" / f"protocol-{number - 1}.json", old)
+    write_json(ws.protocol_path, doc)
+    return entry
 
 
 def seal_design(ws: Workspace, name: str, design: dict, *, reason: str) -> dict:

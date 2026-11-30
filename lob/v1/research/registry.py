@@ -45,10 +45,10 @@ POOLS = {
 }
 MBO_POOLS = {
     "rule": ("complete UTC capture days of the prospective Bitstamp capture (>= 95% of seconds covered by COMPLETE "
-             "segments, at least two censuses), in calendar order from 2026-10-26: days 1-5 explore, days 6 onward "
+             "segments, at least two censuses), in calendar order from 2026-10-26: days 1-6 explore, days 7 onward "
              "confirm (registered maximum 16 confirm days); no capture day is ever reassigned"),
     "streams": ["bitstamp-exchange:btcusd", "bitstamp-exchange:ethusd"],
-    "explore_days": 5, "confirm_days_max": 16, "first_day": "2026-10-26", "min_coverage": 0.95,
+    "explore_days": 6, "confirm_days_max": 16, "first_day": "2026-10-26", "min_coverage": 0.95,
 }
 
 
