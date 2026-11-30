@@ -4,7 +4,8 @@
     python tools/v1_pilot.py records [--tag 1]             # one pilot record per candidate (incl. the MBO pilot)
 
 Each study runs once per tag: an existing ``results/v1/pilot/<study>-<tag>`` is reused, never replaced, so an
-interrupted queue resumes where it stopped. Streams per study are the union of the registered streams of the
+interrupted queue resumes where it stopped (an interrupted study leaves no run directory and starts over). A
+failed study writes ``FAILED-<study>-<tag>.json`` and blocks later runs of the tag until the marker is removed. Streams per study are the union of the registered streams of the
 candidates it serves; ``pilot.records`` keeps only each candidate's own streams.
 """
 from __future__ import annotations
@@ -33,6 +34,9 @@ def _load(target: Path) -> dict:
 
 
 def run(root: Path, tag: str, workers: int) -> dict:
+    failed = sorted((root / OUT).glob(f"FAILED-*-{tag}.json"))
+    if failed:                       # a failure needs a look before anything reruns (the task retries hourly)
+        return {"blocked": {"status": "FAILED", "markers": [p.name for p in failed]}}
     acquired = set(Workspace(root).state().acquired)
     out, carry = {}, {}
     for study, streams in STUDIES.items():
@@ -64,6 +68,8 @@ def run(root: Path, tag: str, workers: int) -> dict:
                           "clusters": r["result"].get("clusters")}
         except Exception:  # noqa: BLE001 - the queue reports a failed study and stops before dependants
             out[study] = {"status": "FAILED", "error": traceback.format_exc()[-3000:]}
+            (root / OUT).mkdir(parents=True, exist_ok=True)
+            (root / OUT / f"FAILED-{study}-{tag}.json").write_text(json.dumps(out[study], indent=1) + "\n")
             print(json.dumps({study: out[study]}, indent=1, default=str), flush=True)
             break
         print(json.dumps({study: out[study]}, indent=1, default=str), flush=True)
