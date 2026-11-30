@@ -1,5 +1,6 @@
 numpy>=1.26
 pandas>=2.0
+pyarrow>=15.0
 plotly>=5.20
 streamlit>=1.35
 gymnasium>=0.29
